@@ -560,6 +560,14 @@
           </span>
           <span class="settings-menu-arrow"><svg class="ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></span>
         </button>
+        <button type="button" class="settings-menu-item" data-category="rerun">
+          <span class="settings-menu-icon"><svg class="ico" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h12M4 12h12M4 17h8M19 9l3 3-3 3"/></svg></span>
+          <span class="settings-menu-text">
+            <strong>รีรันหลายพาท</strong>
+            <small>แบ่งรีรันเป็นหลายตอน เลือกแพลตฟอร์มและจำนวนพาทแยกตามงาน/วัน</small>
+          </span>
+          <span class="settings-menu-arrow"><svg class="ico" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18l6-6-6-6"/></svg></span>
+        </button>
       </div>
 
       <!-- หมวด: ข้อมูลร้าน -->
@@ -687,6 +695,25 @@
         <p class="muted" id="kickSaved" style="text-align:center; font-size:13px; margin:0 0 4px; min-height:16px; color:#46c882;"></p>
 
         <button type="button" class="btn-marquee" style="margin:0;" id="saveKickBtn" disabled>บันทึกการรับชมพิเศษ</button>
+      </div>
+
+      <!-- หมวด: รีรันหลายพาท -->
+      <div id="settingsCategoryRerun" class="settings-category" style="display:none;">
+        <div style="margin-bottom:14px;">
+          <label class="field-label" for="rerunEventSelect">เลือกงาน</label>
+          <select id="rerunEventSelect" class="field-input">
+            <option value="">-- เลือกงาน --</option>
+          </select>
+        </div>
+        <div id="rerunDaysList" style="display:flex; flex-direction:column; gap:14px; margin-bottom:14px;"></div>
+        <p class="muted" style="font-size:12.5px; margin:0 0 12px; line-height:1.6;">
+          ตั้ง "จำนวนพาท" ของแต่ละวัน (กรอกเลขเอง) แล้วเลือกแพลตฟอร์ม + ใส่ลิงก์ของแต่ละพาท — Cloudflare ใส่ Video UID,
+          Kick ต้องเป็นลิงก์วิดีโอ, Google Drive ต้องแชร์เป็น "ทุกคนที่มีลิงก์" ·
+          วันที่ตั้งจำนวนพาทไว้ จะเล่นเป็นรีรันแบบหลายพาทแทนรีรันเดิมของวันนั้น (ลูกค้าเลือกพาทได้ในหน้ารับชม) · ใส่ 0 = เลิกใช้ กลับไปใช้รีรันแบบเดิม
+        </p>
+        <p class="error-text" id="rerunError"></p>
+        <p class="muted" id="rerunSaved" style="text-align:center; font-size:13px; margin:0 0 4px; min-height:16px; color:#46c882;"></p>
+        <button type="button" class="btn-marquee" style="margin:0;" id="saveRerunBtn" disabled>บันทึกรีรันหลายพาท</button>
       </div>
 
       <!-- หมวด: สถิติการใช้งาน -->
