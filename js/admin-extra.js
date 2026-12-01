@@ -356,3 +356,196 @@ export function initCodeMembers() {
   }
   return { load };
 }
+
+// =====================================================================
+// 3) รีรันหลายพาท (ปุ่มฟันเฟือง > "รีรันหลายพาท")
+// =====================================================================
+const PART_PLATFORMS = [
+  ["youtube", "YouTube", "ลิงก์ YouTube เช่น https://youtu.be/xxxxxxxxxxx"],
+  ["cloudflare", "Cloudflare", "Video UID (ตัวอักษร/เลข 32 ตัว) หรือลิงก์ Cloudflare Stream"],
+  ["kick", "Kick", "ลิงก์วิดีโอ Kick เช่น https://kick.com/video/xxxxxxxx"],
+  ["drive", "Google Drive", "ลิงก์ Google Drive เช่น https://drive.google.com/file/d/…/view"],
+];
+const MAX_PARTS = 20;
+
+// ตรวจ/จัดรูปค่าของแต่ละพาท คืน { value } หรือ { error }
+function normalizePart(platform, raw) {
+  const v = String(raw || "").trim();
+  if (!v) return { error: "ยังไม่ได้กรอก" };
+  if (platform === "youtube") {
+    const m = v.match(/(?:youtu\.be\/|youtube\.com\/(?:watch\?(?:[^#\s]*&)?v=|embed\/|live\/|shorts\/))([A-Za-z0-9_-]{11})(?![A-Za-z0-9_-])/);
+    return m ? { value: `https://www.youtube.com/watch?v=${m[1]}` } : { error: "ลิงก์ YouTube ไม่ถูกต้อง" };
+  }
+  if (platform === "cloudflare") {
+    const m = v.match(/(?<![a-f0-9])[a-f0-9]{32}(?![a-f0-9])/i);
+    return m ? { value: m[0].toLowerCase() } : { error: "ไม่พบ Video UID 32 ตัว" };
+  }
+  if (platform === "kick") {
+    const m = v.match(/^(?:https?:\/\/)?(?:www\.|player\.)?kick\.com\/(?:video\/|[A-Za-z0-9_-]{1,30}\/videos?\/)([A-Za-z0-9-]{8,64})\/?(?:\?.*)?$/i);
+    return m ? { value: `https://kick.com/video/${m[1]}` } : { error: "ต้องเป็นลิงก์วิดีโอ Kick (kick.com/video/…) ไม่ใช่ลิงก์ช่อง" };
+  }
+  if (platform === "drive") {
+    const m = v.match(/^https:\/\/drive\.google\.com\/file\/d\/([A-Za-z0-9_-]{15,80})(?:\/[^?#]*)?(?:[?#].*)?$/i);
+    return m ? { value: `https://drive.google.com/file/d/${m[1]}/view` } : { error: "ลิงก์ Google Drive ไม่ถูกต้อง" };
+  }
+  return { error: "แพลตฟอร์มไม่ถูกต้อง" };
+}
+
+export function initRerunParts() {
+  const evSel = document.getElementById("rerunEventSelect");
+  const list = document.getElementById("rerunDaysList");
+  const errEl = document.getElementById("rerunError");
+  const savedEl = document.getElementById("rerunSaved");
+  const saveBtn = document.getElementById("saveRerunBtn");
+  if (!evSel) return { open() {} };
+
+  const dayLabel = (d) => {
+    const dt = d.event_date ? new Date(d.event_date) : null;
+    const ds = dt && !isNaN(dt) ? dt.toLocaleDateString("th-TH", { day: "numeric", month: "short", year: "numeric" }) : "";
+    return `วันที่ ${d.day_number}${ds ? ` (${ds})` : ""}`;
+  };
+
+  const optHtml = (sel) => PART_PLATFORMS.map(([v, t]) => `<option value="${v}" ${v === sel ? "selected" : ""}>${t}</option>`).join("");
+  const ph = (p) => PART_PLATFORMS.find((x) => x[0] === p)?.[2] || "";
+
+  function rowHtml(i, part) {
+    const p = part?.platform || "youtube";
+    return `<div class="rr-row" data-part="${i}" style="display:flex; flex-direction:column; gap:6px; padding:10px; border:1px solid var(--line,rgba(255,255,255,.14)); border-radius:10px;">
+      <div style="display:flex; gap:8px; align-items:center;">
+        <strong style="font-size:13px; white-space:nowrap;">พาท ${i}</strong>
+        <select class="field-input rr-plat" style="flex:1; min-width:0;">${optHtml(p)}</select>
+      </div>
+      <input type="text" class="field-input rr-val" autocomplete="off" placeholder="${esc(ph(p))}" value="${esc(part?.value || "")}" />
+    </div>`;
+  }
+
+  function renderRows(dayEl, n, existing) {
+    const rows = dayEl.querySelector(".rr-rows");
+    const cur = [...rows.querySelectorAll(".rr-row")].map((r) => ({ platform: r.querySelector(".rr-plat").value, value: r.querySelector(".rr-val").value }));
+    const prev = existing || cur;
+    rows.innerHTML = Array.from({ length: n }, (_, k) => rowHtml(k + 1, prev[k])).join("");
+  }
+
+  list.addEventListener("input", (e) => {
+    if (e.target.classList.contains("rr-cnt")) {
+      let n = parseInt(e.target.value, 10);
+      if (!Number.isFinite(n) || n < 0) n = 0;
+      if (n > MAX_PARTS) n = MAX_PARTS;
+      renderRows(e.target.closest(".rr-day"), n);
+    }
+  });
+  list.addEventListener("change", (e) => {
+    if (e.target.classList.contains("rr-plat")) {
+      e.target.closest(".rr-row").querySelector(".rr-val").placeholder = ph(e.target.value);
+    }
+  });
+
+  async function loadEvents() {
+    errEl.textContent = "";
+    savedEl.textContent = "";
+    list.innerHTML = "";
+    saveBtn.disabled = true;
+    const [evRes, partRes] = await Promise.all([
+      supabase.from("events").select("id, title").order("created_at", { ascending: false }),
+      supabase.from("event_day_rerun_parts").select("event_id"),
+    ]);
+    if (evRes.error) {
+      errEl.textContent = "โหลดรายการงานไม่สำเร็จ: " + evRes.error.message;
+      return;
+    }
+    if (partRes.error) errEl.textContent = "โหลดข้อมูลพาทไม่สำเร็จ (ยังไม่ได้รัน setup-rerun-parts.sql ใน Supabase?): " + partRes.error.message;
+    const active = new Set((partRes.data || []).map((r) => r.event_id));
+    evSel.innerHTML =
+      `<option value="">-- เลือกงาน --</option>` +
+      (evRes.data || []).map((ev) => `<option value="${esc(ev.id)}">${esc(ev.title)}${active.has(ev.id) ? " ● มีรีรันหลายพาท" : ""}</option>`).join("");
+  }
+
+  evSel.addEventListener("change", async () => {
+    errEl.textContent = "";
+    savedEl.textContent = "";
+    list.innerHTML = "";
+    saveBtn.disabled = true;
+    const eventId = evSel.value;
+    if (!eventId) return;
+    const [daysRes, partsRes] = await Promise.all([
+      supabase.from("event_days").select("day_number, event_date").eq("event_id", eventId).order("day_number"),
+      supabase.from("event_day_rerun_parts").select("day_number, part_number, platform, value").eq("event_id", eventId).order("part_number"),
+    ]);
+    if (daysRes.error || partsRes.error) {
+      errEl.textContent = "โหลดข้อมูลไม่สำเร็จ: " + (daysRes.error || partsRes.error).message;
+      return;
+    }
+    const byDay = new Map();
+    for (const p of partsRes.data || []) {
+      const k = Number(p.day_number);
+      if (!byDay.has(k)) byDay.set(k, []);
+      byDay.get(k).push(p);
+    }
+    list.innerHTML = (daysRes.data || [])
+      .map((d) => {
+        const ps = byDay.get(Number(d.day_number)) || [];
+        return `<div class="rr-day" data-day="${esc(d.day_number)}" style="border:1px solid var(--line,rgba(255,255,255,.16)); border-radius:12px; padding:12px;">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px;">
+            <strong style="font-size:14px;">${esc(dayLabel(d))}</strong>
+            <label style="display:flex; align-items:center; gap:6px; font-size:12.5px;">จำนวนพาท
+              <input type="number" class="field-input rr-cnt" min="0" max="${MAX_PARTS}" value="${ps.length}" style="width:70px; text-align:center;" />
+            </label>
+          </div>
+          <div class="rr-rows" style="display:flex; flex-direction:column; gap:8px;">${ps.map((p, i) => rowHtml(i + 1, p)).join("")}</div>
+        </div>`;
+      })
+      .join("");
+    saveBtn.disabled = !(daysRes.data || []).length;
+    if (!(daysRes.data || []).length) errEl.textContent = "งานนี้ยังไม่มีวันจัดงาน";
+  });
+
+  saveBtn.addEventListener("click", async () => {
+    const eventId = evSel.value;
+    if (!eventId) return;
+    const upserts = [];
+    const days = [];
+    for (const dayEl of list.querySelectorAll(".rr-day")) {
+      const dayNumber = Number(dayEl.dataset.day);
+      const rows = [...dayEl.querySelectorAll(".rr-row")];
+      days.push({ dayNumber, count: rows.length });
+      for (const [idx, r] of rows.entries()) {
+        const platform = r.querySelector(".rr-plat").value;
+        const res = normalizePart(platform, r.querySelector(".rr-val").value);
+        if (res.error) {
+          errEl.textContent = `วันที่ ${dayNumber} พาท ${idx + 1}: ${res.error}`;
+          return;
+        }
+        upserts.push({ event_id: eventId, day_number: dayNumber, part_number: idx + 1, platform, value: res.value, updated_at: new Date().toISOString() });
+      }
+    }
+    errEl.textContent = "";
+    savedEl.textContent = "";
+    saveBtn.disabled = true;
+    saveBtn.textContent = "กำลังบันทึก...";
+    let msg = "";
+    if (upserts.length) {
+      const { error } = await supabase.from("event_day_rerun_parts").upsert(upserts, { onConflict: "event_id,day_number,part_number" });
+      if (error) msg = error.message;
+    }
+    // ลบพาทที่เกินจำนวนใหม่ (จำนวน 0 = ลบทั้งวัน -> กลับไปใช้รีรันแบบเดิม)
+    for (const d of days) {
+      if (msg) break;
+      const { error } = await supabase.from("event_day_rerun_parts").delete().eq("event_id", eventId).eq("day_number", d.dayNumber).gt("part_number", d.count);
+      if (error) msg = error.message;
+    }
+    saveBtn.disabled = false;
+    saveBtn.textContent = "บันทึกรีรันหลายพาท";
+    if (msg) {
+      errEl.textContent = "บันทึกไม่สำเร็จ: " + msg;
+      return;
+    }
+    // โหลดรายการงาน (อัปเดตป้าย "มีรีรันหลายพาท") แล้วเปิดงานเดิมกลับมาแสดงค่าที่บันทึกจริง
+    await loadEvents();
+    evSel.value = eventId;
+    evSel.dispatchEvent(new Event("change"));
+    savedEl.textContent = "บันทึกเรียบร้อยแล้ว";
+    setTimeout(() => (savedEl.textContent = ""), 2500);
+  });
+
+  return { open: loadEvents };
+}
