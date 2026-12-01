@@ -514,7 +514,38 @@ function setActiveTab(activeBtn) {
 // โหลด Stream Link เข้า Iframe Player
 // หมายเหตุ: วิดีโอเปิด "Require Signed URLs" ไว้ที่ Cloudflare ดังนั้นห้ามใช้ live_cloudflare_uid/rerun_cloudflare_uid
 // (เป็นแค่ video id ดิบๆ) มาสร้างลิงก์ตรงๆ เด็ดขาด ต้องขอ signed token จาก verify-access-code เท่านั้น
-async function loadSelectedDayStream(day, forceMode = null) {
+// รีรันหลายพาท: ปุ่มเลือกพาท (ขึ้นเมื่อวันที่กำลังดูมีตั้งแต่ 2 พาทขึ้นไป)
+function renderPartTabs(dayNumber, activePart) {
+  if (!dayTabContainer) return;
+  let box = document.getElementById("partTabContainer");
+  const parts = activeEventData?.rerun_parts?.[String(dayNumber)] || [];
+  if (parts.length < 2) {
+    box?.remove();
+    return;
+  }
+  if (!box) {
+    box = document.createElement("div");
+    box.id = "partTabContainer";
+    box.style.cssText = "display:flex; flex-direction:column; gap:8px; margin-top:14px;";
+    dayTabContainer.insertAdjacentElement("afterend", box);
+  }
+  const active = Number(activePart || 1);
+  box.innerHTML = `<div style="font-size:12.5px; opacity:.75; padding:0 2px;">เลือกพาทที่ต้องการดู</div>`;
+  const dayData = (activeEventData?.event_days || []).find((d) => Number(d.day_number) === Number(dayNumber)) || { day_number: dayNumber };
+  parts.forEach((p) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "day-tab-btn" + (Number(p.part_number) === active ? " active" : "");
+    b.innerHTML = `${ICONS.play} <span>${escapeHtmlText(p.label || `พาท ${p.part_number}`)}</span>`;
+    b.onclick = () => {
+      if (Number(p.part_number) === Number(active)) return;
+      loadSelectedDayStream(dayData, "rerun", Number(p.part_number));
+    };
+    box.appendChild(b);
+  });
+}
+
+async function loadSelectedDayStream(day, forceMode = null, part = null) {
   if (!day) day = activeEventData || {};
   const dayNumber = day.day_number ?? activeEventData?.current_day?.day_number ?? 1;
 
@@ -523,9 +554,11 @@ async function loadSelectedDayStream(day, forceMode = null) {
   if (
     cached &&
     Number(cached.day_number) === Number(dayNumber) &&
-    (!forceMode || cached.status === forceMode)
+    (!forceMode || cached.status === forceMode) &&
+    Number(cached.part_number || 1) === Number(part || 1)
   ) {
     updateStatusBadge(cached.status);
+    renderPartTabs(dayNumber, cached.part_number);
     loadVideoStream({
       platform: cached.platform,
       streamUrl: cached.stream_url,
@@ -547,6 +580,7 @@ async function loadSelectedDayStream(day, forceMode = null) {
       body: JSON.stringify({
         code: currentAccessCode,
         dayNumber: dayNumber,
+        partNumber: part || 1,
         session_token: currentSessionToken,
         deviceId: DEVICE_ID,
         forceTakeover: true
@@ -561,8 +595,10 @@ async function loadSelectedDayStream(day, forceMode = null) {
 
     currentSessionToken = body.session_token || currentSessionToken;
     if (activeEventData) activeEventData.current_day = body.current_day;
+    if (activeEventData && body.rerun_parts) activeEventData.rerun_parts = body.rerun_parts;
 
     updateStatusBadge(body.current_day.status);
+    renderPartTabs(dayNumber, body.current_day.part_number);
     loadVideoStream({
       platform: body.current_day.platform,
       streamUrl: body.current_day.stream_url,
